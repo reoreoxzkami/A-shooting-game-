@@ -1,0 +1,25 @@
+{
+  "name": "a-shooting-game",
+  "version": "1.0.0",
+  "description": "NEON STRIKE: ETERNITY OVERDRIVE - A shooting game with Vercel Speed Insights",
+  "main": "index.html",
+  "type": "module",
+  "scripts": {
+    "dev": "npx serve .",
+    "test": "echo \"No tests specified\" && exit 0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reoreoxzkami/A-shooting-game-.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/reoreoxzkami/A-shooting-game-/issues"
+  },
+  "homepage": "https://github.com/reoreoxzkami/A-shooting-game-#readme",
+  "dependencies": {
+    "@vercel/speed-insights": "^2.0.0"
+  }
+}
