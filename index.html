@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang='ja'>
+<head>
+    <meta charset='utf-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <title>NEON STRIKE: ETERNITY OVERDRIVE</title>
+    <script src='https://cdn.tailwindcss.com'></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+        body { background-color: #0f1117; color: #e2e8f0; font-family: 'Orbitron', sans-serif; margin: 0; overflow: hidden; }
+        canvas { display: block; }
+        .neon-text { text-shadow: 0 0 10px rgba(0, 242, 255, 0.8); }
+        .shop-item { background: rgba(30, 41, 59, 0.7); border: 1px solid #334155; transition: 0.2s; cursor: pointer; }
+        .shop-item:hover { border-color: #fcd34d; background: rgba(252, 211, 77, 0.1); }
+        .hud-bar { height: 8px; border-radius: 4px; background: #1e293b; overflow: hidden; border: 1px solid #334155; }
+        .upgrade-card { transition: transform 0.2s; }
+        .upgrade-card:hover { transform: scale(1.05); }
+        .btn-glow:hover { box-shadow: 0 0 20px rgba(0, 242, 255, 0.4); }
+    </style>
+</head>
+<body>
+    <div id="ui" class="fixed inset-0 z-10 pointer-events-none p-6">
+        <div class="flex justify-between items-start">
+            <div class="space-y-2">
+                <div id="mode-indicator" class="text-xs font-bold px-2 py-1 border border-cyan-500 text-cyan-500 inline-block bg-black/50">OFFLINE</div>
+                <div id="score-display" class="text-4xl font-black italic neon-text">000000</div>
+                <div class="flex items-center gap-2 text-yellow-400 font-bold">
+                    <span class="text-xl">$</span><span id="coin-display" class="text-2xl">0</span>
+                </div>
+            </div>
+            <div class="w-72 space-y-3 pointer-events-auto bg-black/40 p-3 rounded-lg border border-white/5">
+                <div>
+                    <div class="flex justify-between text-[10px] mb-1"><span>INTEGRITY</span><span id="hp-perc">100%</span></div>
+                    <div class="hud-bar"><div id="hp-bar" class="h-full bg-gradient-to-r from-red-500 to-pink-500 transition-all duration-300" style="width:100%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[10px] mb-1 text-cyan-400"><span>SYSTEM EXP (LV.<span id="lv-num">1</span>)</span><span id="exp-perc">0%</span></div>
+                    <div class="hud-bar"><div id="exp-bar" class="h-full bg-cyan-400 transition-all duration-300" style="width:0%"></div></div>
+                </div>
+                <button onclick="toggleShop()" class="w-full py-1 text-[10px] bg-yellow-500/20 border border-yellow-500 text-yellow-500 hover:bg-yellow-500 hover:text-black transition-all mb-1">BLACK MARKET [TAB]</button>
+            </div>
+        </div>
+
+        <div id="menu" class="absolute inset-0 m-auto w-80 h-fit p-8 bg-black/95 border-2 border-cyan-500 pointer-events-auto text-center">
+            <h1 class="text-4xl font-black mb-6 neon-text tracking-tighter italic">NEON STRIKE<br><span class="text-sm text-gray-400">ETERNITY OVERDRIVE</span></h1>
+            <div class="space-y-4">
+                <button onclick="initGame('OFFLINE')" class="w-full py-4 border border-cyan-500 text-cyan-400 hover:bg-cyan-500 hover:text-black transition-all font-bold btn-glow">SOLO MISSION</button>
+                <button onclick="initGame('ONLINE')" class="w-full py-4 border border-pink-500 text-pink-500 hover:bg-pink-500 hover:text-black transition-all font-bold">GLOBAL CO-OP</button>
+            </div>
+        </div>
+
+        <div id="shop-modal" class="absolute inset-0 m-auto w-full max-w-lg h-fit bg-black/95 border-2 border-yellow-500 p-6 pointer-events-auto hidden">
+            <h2 class="text-xl font-bold text-yellow-500 mb-4 flex justify-between uppercase"><span>Black Market</span><span onclick="toggleShop()" class="cursor-pointer">×</span></h2>
+            <div id="shop-items" class="space-y-3"></div>
+        </div>
+
+        <div id="upgrade-modal" class="absolute inset-0 m-auto w-full max-w-4xl max-h-[80vh] overflow-y-auto bg-black/90 p-6 border-2 border-cyan-500 grid grid-cols-2 md:grid-cols-4 gap-4 pointer-events-auto hidden"></div>
+        
+        <div id="game-over" class="absolute inset-0 m-auto w-80 h-fit p-8 bg-black border-2 border-red-500 pointer-events-auto text-center hidden">
+            <h2 class="text-2xl text-red-500 mb-2 font-black">CONNECTION LOST</h2>
+            <p id="final-score" class="text-white/50 mb-6 text-sm italic">SCORE: 0</p>
+            <button onclick="restartGame()" class="w-full py-3 bg-red-600 text-white font-bold hover:bg-red-400 transition-colors uppercase tracking-widest">Emergency Reboot</button>
+        </div>
+    </div>
+
+    <canvas id="game"></canvas>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyChJvwYdzLwPivsUdRZfd6CXAXaIcvwd_g",
+            authDomain: "image-generate-cloud.firebaseapp.com",
+            databaseURL: "https://image-generate-cloud-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "image-generate-cloud",
+            storageBucket: "image-generate-cloud.firebasestorage.app",
+            messagingSenderId: "1015359604752",
+            appId: "1:1015359604752:web:77df12abaa531748a8a295"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        let gameId = Math.random().toString(36).substr(2, 6);
+
+        const audio = new (window.AudioContext || window.webkitAudioContext)();
+        function play(f, t, d, v=0.1) {
+            if(audio.state==='suspended') audio.resume();
+            const o = audio.createOscillator(), g = audio.createGain();
+            o.type = t; o.frequency.setValueAtTime(f, audio.currentTime);
+            o.frequency.exponentialRampToValueAtTime(10, audio.currentTime + d);
+            g.gain.setValueAtTime(v, audio.currentTime); g.gain.linearRampToValueAtTime(0, audio.currentTime + d);
+            o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+        }
+
+        let state = resetState();
+
+        function resetState() {
+            return {
+                running: false, mode: 'OFFLINE', frame: 0, score: 0, coins: 0,
+                shake: 0,
+                player: {
+                    x: window.innerWidth/2, y: window.innerHeight/2, angle: 0, 
+                    hp: 100, maxHp: 100, exp: 0, level: 1,
+                    speed: 4, fireRate: 15, lastFire: 0, damage: 20, bulletSpeed: 15,
+                    evos: { weapons: 0, armor: 0, wings: 0, core: 0, plasma: 0, drones: 0, shield: 0, radar: 0 }
+                },
+                enemies: [], bullets: [], gems: [], coinsArr: [], particles: [], ghosts: {}
+            };
+        }
+
+        const getExpMax = (lv) => Math.floor(100 * Math.pow(1.35, lv - 1));
+
+        const UPGRADES = [
+            { id: 'weapons', name: 'ATK: CANNON', desc: 'Faster firing rate', action: () => state.player.fireRate = Math.max(2, state.player.fireRate - 1.5) },
+            { id: 'armor', name: 'DEF: HULL', desc: 'Increase durability', action: () => { state.player.maxHp += 40; state.player.hp += 40; } },
+            { id: 'wings', name: 'MOV: THRUSTER', desc: 'Boost movement speed', action: () => state.player.speed += 0.6 },
+            { id: 'core', name: 'SYS: ARCHIVE', desc: 'Score point multiplier', action: () => state.score += 5000 },
+            { id: 'plasma', name: 'POW: PLASMA', desc: 'Increase bullet damage', action: () => state.player.damage += 15 },
+            { id: 'drones', name: 'WPN: OPTICS', desc: 'Increased projectile speed', action: () => state.player.bulletSpeed += 4 },
+            { id: 'shield', name: 'DEF: BARRIER', desc: 'Passive regen boost', action: () => state.player.hp = Math.min(state.player.maxHp, state.player.hp + 20) },
+            { id: 'radar', name: 'SYS: SENSORS', desc: 'Level up bonus coins', action: () => state.coins += 50 }
+        ];
+
+        const SHOP_ITEMS = [
+            { id: 'REPAIR', name: 'EMERGENCY REPAIR', cost: 30, desc: 'Restore 50% HP', action: () => state.player.hp = Math.min(state.player.maxHp, state.player.hp + state.player.maxHp * 0.5) },
+            { id: 'OVERLOAD', name: 'SYSTEM OVERLOAD', cost: 100, desc: 'Kill all visible enemies', action: () => {
+                state.enemies.forEach(e => { state.score += 50; createParticle(e.x, e.y, '#fff'); });
+                state.enemies = []; state.shake = 30; play(100, 'sawtooth', 0.8);
+            }}
+        ];
+
+        function initGame(mode) {
+            state = resetState();
+            state.mode = mode;
+            state.running = true;
+            document.getElementById('menu').style.display = 'none';
+            document.getElementById('game-over').classList.add('hidden');
+            document.getElementById('mode-indicator').innerText = mode;
+            if(mode === 'ONLINE') db.ref('players').on('value', s => state.ghosts = s.val() || {});
+        }
+
+        function restartGame() {
+            initGame(state.mode);
+        }
+
+        function toggleShop() {
+            if (!state.running && !document.getElementById('shop-modal').classList.contains('hidden')) {
+            } else if (!state.running) return; 
+
+            const modal = document.getElementById('shop-modal');
+            if (modal.classList.contains('hidden')) {
+                modal.classList.remove('hidden');
+                const container = document.getElementById('shop-items');
+                container.innerHTML = '';
+                SHOP_ITEMS.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = `shop-item p-3 flex justify-between items-center ${state.coins < item.cost ? 'opacity-50 pointer-events-none' : ''}`;
+                    div.innerHTML = `<div><div class="font-bold text-sm">${item.name}</div><div class="text-[10px] text-gray-400">${item.desc}</div></div><div class="text-yellow-500 font-bold font-mono">$${item.cost}</div>`;
+                    div.onclick = () => {
+                        if(state.coins >= item.cost) { state.coins -= item.cost; item.action(); play(1200, 'sine', 0.1); toggleShop(); }
+                    };
+                    container.appendChild(div);
+                });
+            } else modal.classList.add('hidden');
+        }
+
+        const keys = {};
+        window.onkeydown = e => { 
+            keys[e.code] = true; 
+            if(e.code === 'Tab') { e.preventDefault(); if(state.running || !document.getElementById('shop-modal').classList.contains('hidden')) toggleShop(); } 
+        };
+        window.onkeyup = e => keys[e.code] = false;
+        let mouse = { x: 0, y: 0 };
+        window.onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+
+        window.onresize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+        window.onresize();
+
+        function createParticle(x, y, color) {
+            for(let i=0; i<5; i++) state.particles.push({ x, y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 20+Math.random()*10, color });
+        }
+
+        function openUpgrade() {
+            const m = document.getElementById('upgrade-modal');
+            m.innerHTML = ''; m.classList.remove('hidden');
+            UPGRADES.forEach(u => {
+                const card = document.createElement('div');
+                const lv = state.player.evos[u.id];
+                card.className = `upgrade-card p-4 text-center bg-black/90 border ${lv >= 10 ? 'border-gray-600 opacity-50' : 'border-cyan-500 hover:bg-cyan-500 hover:text-black'} cursor-pointer`;
+                card.innerHTML = `<h3 class="text-[10px] font-bold">${u.name}</h3><div class="text-[12px] font-black my-1 italic">LV ${lv}/10</div><div class="text-[8px] opacity-70 underline">${u.desc}</div>`;
+                card.onclick = () => {
+                    if(state.player.evos[u.id] < 10) {
+                        state.player.evos[u.id]++; u.action();
+                        m.classList.add('hidden'); play(880, 'sine', 0.4);
+                    }
+                };
+                m.appendChild(card);
+            });
+        }
+
+        function drawShip(x, y, angle, color, evos, label, isEnemy=false, enemyType='SCOUT') {
+            ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+            ctx.shadowBlur = 15; ctx.shadowColor = color;
+            ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+            
+            if(!isEnemy) {
+                // Player Hull
+                ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-12, -12); ctx.lineTo(-8, 0); ctx.lineTo(-12, 12); ctx.closePath(); ctx.fill();
+                // Evolutions
+                for(let i=1; i<=evos.weapons; i++) { ctx.strokeRect(5 - i, -15 - i*2, 10, 2); ctx.strokeRect(5 - i, 13 + i*2, 10, 2); }
+                for(let i=1; i<=evos.armor; i++) { ctx.beginPath(); ctx.moveTo(-10, -10 - i*2); ctx.lineTo(5, -5 - i); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-10, 10 + i*2); ctx.lineTo(5, 5 + i); ctx.stroke(); }
+                for(let i=1; i<=evos.wings; i++) { ctx.beginPath(); ctx.moveTo(-8, -2); ctx.lineTo(-15 - i*4, -5 - i*3); ctx.lineTo(-10, 0); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-8, 2); ctx.lineTo(-15 - i*4, 5 + i*3); ctx.lineTo(-10, 0); ctx.stroke(); }
+                for(let i=1; i<=evos.core; i++) { ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, 5 + i*3, state.frame*0.05, state.frame*0.05 + Math.PI*0.5); ctx.stroke(); }
+                if(evos.plasma > 0) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(18, 0, evos.plasma*1.2, 0, 7); ctx.fill(); }
+                for(let i=1; i<=evos.drones; i++) { const dAng=(state.frame*0.02)+(i*Math.PI*0.2); ctx.fillRect(Math.cos(dAng)*40, Math.sin(dAng)*40, 3, 3); }
+                for(let i=1; i<=evos.shield; i++) { ctx.globalAlpha=0.2; ctx.beginPath(); ctx.arc(0, 0, 25+i*2, 0, Math.PI*2); ctx.stroke(); }
+                if(evos.radar > 0) { ctx.globalAlpha=0.5; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(Math.cos(state.frame*0.1)*50, Math.sin(state.frame*0.1)*50); ctx.stroke(); }
+            } else {
+                // Advanced Enemy Models
+                if(enemyType === 'SCOUT') {
+                    ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(-10, -10); ctx.lineTo(-5, 0); ctx.lineTo(-10, 10); ctx.closePath(); ctx.stroke();
+                } else if(enemyType === 'INTERCEPTOR') {
+                    ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(0, -15); ctx.lineTo(-15, -5); ctx.lineTo(-15, 5); ctx.lineTo(0, 15); ctx.closePath(); ctx.stroke();
+                    ctx.strokeRect(-5, -5, 10, 10);
+                } else if(enemyType === 'HEAVY') {
+                    ctx.lineWidth = 4; ctx.strokeRect(-15, -15, 30, 30);
+                    ctx.beginPath(); ctx.moveTo(15, -15); ctx.lineTo(25, 0); ctx.lineTo(15, 15); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(0,0, 10, 0, 7); ctx.stroke();
+                }
+            }
+            ctx.restore();
+            if(label) {
+                ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '7px Orbitron'; ctx.textAlign = 'center';
+                ctx.fillText(label, x, y + 60);
+            }
+        }
+
+        function update() {
+            if(!state.running || !document.getElementById('upgrade-modal').classList.contains('hidden') || !document.getElementById('shop-modal').classList.contains('hidden')) return;
+            state.frame++;
+            if(state.shake > 0) state.shake -= 0.5;
+
+            let dx=0, dy=0;
+            if(keys['KeyW']) dy--; if(keys['KeyS']) dy++;
+            if(keys['KeyA']) dx--; if(keys['KeyD']) dx++;
+            if(dx||dy){ const m=Math.hypot(dx,dy); state.player.x+=(dx/m)*state.player.speed; state.player.y+=(dy/m)*state.player.speed; }
+
+            const worldMouseX = mouse.x + (state.player.x - canvas.width/2);
+            const worldMouseY = mouse.y + (state.player.y - canvas.height/2);
+            state.player.angle = Math.atan2(worldMouseY - state.player.y, worldMouseX - state.player.x);
+
+            if(state.frame - state.player.lastFire > state.player.fireRate) {
+                play(400 + state.player.evos.plasma * 30, 'square', 0.05, 0.04);
+                state.bullets.push({ 
+                    x: state.player.x, y: state.player.y, 
+                    vx: Math.cos(state.player.angle)*state.player.bulletSpeed, 
+                    vy: Math.sin(state.player.angle)*state.player.bulletSpeed, 
+                    life: 80, dmg: state.player.damage 
+                });
+                state.player.lastFire = state.frame;
+                state.shake = 1.5;
+            }
+
+            state.enemies.forEach((e, i) => {
+                const dist = Math.hypot(state.player.x - e.x, state.player.y - e.y);
+                const a = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+                e.x += Math.cos(a) * e.speed; e.y += Math.sin(a) * e.speed;
+                if(dist < 30) { state.player.hp -= (e.type === 'HEAVY' ? 1.5 : 0.8); state.shake = 4; }
+                
+                state.bullets.forEach((b, bi) => {
+                    if(Math.hypot(e.x-b.x, e.y-b.y) < 30) {
+                        e.hp -= b.dmg; state.bullets.splice(bi,1);
+                        createParticle(e.x, e.y, '#f46');
+                        if(e.hp<=0) {
+                            state.enemies.splice(i,1); state.score += (e.type === 'HEAVY' ? 1000 : 200);
+                            state.coinsArr.push({x:e.x, y:e.y, v: Math.floor(Math.random()*12+5)});
+                            state.gems.push({x:e.x, y:e.y, v: (e.type === 'HEAVY' ? 150 : 35)});
+                            play(300, 'sine', 0.1);
+                        }
+                    }
+                });
+            });
+
+            // SYSTEM EXP (Gems) Magnet Collection logic
+            [...state.gems, ...state.coinsArr].forEach((g, i) => {
+                const d = Math.hypot(g.x-state.player.x, g.y-state.player.y);
+                // Automagnet: always attract, speed up when closer
+                const pull = state.gems.includes(g) ? 1.5 : 0.5;
+                const strength = Math.min(10, 500 / (d + 1)) + pull;
+                g.x += (state.player.x - g.x) * (strength / d);
+                g.y += (state.player.y - g.y) * (strength / d);
+
+                if(d < 25) {
+                    if(state.gems.includes(g)) {
+                        state.player.exp += g.v; 
+                        state.gems.splice(state.gems.indexOf(g),1);
+                    } else {
+                        state.coins += g.v;
+                        state.coinsArr.splice(state.coinsArr.indexOf(g),1);
+                    }
+                    play(1500, 'sine', 0.03);
+                    
+                    const maxExp = getExpMax(state.player.level);
+                    if(state.player.exp >= maxExp) {
+                        state.player.exp = 0; state.player.level++; openUpgrade();
+                        play(1000, 'sawtooth', 0.6);
+                    }
+                }
+            });
+
+            state.bullets = state.bullets.filter(b => { b.x+=b.vx; b.y+=b.vy; b.life--; return b.life > 0; });
+            state.particles = state.particles.filter(p => { p.x+=p.vx; p.y+=p.vy; p.life--; return p.life > 0; });
+
+            if (state.frame % 35 === 0) {
+                const ang = Math.random() * Math.PI * 2, d = 900;
+                const spawnX = state.player.x + Math.cos(ang)*d, spawnY = state.player.y+Math.sin(ang)*d;
+                // Randmize Enemy Types Based on Level
+                let type = 'SCOUT';
+                if(state.player.level > 3 && Math.random() > 0.6) type = 'INTERCEPTOR';
+                if(state.player.level > 7 && Math.random() > 0.8) type = 'HEAVY';
+
+                const hBase = 50 + state.player.level * 30;
+                state.enemies.push({
+                    type, x: spawnX, y: spawnY, 
+                    hp: type==='HEAVY' ? hBase*4 : (type==='INTERCEPTOR' ? hBase*1.5 : hBase), 
+                    speed: type==='INTERCEPTOR' ? 4 : (type==='HEAVY' ? 1.2 : 2.5)
+                });
+            }
+
+            if(state.mode === 'ONLINE' && state.frame % 30 === 0) db.ref('players/' + gameId).set({ x: state.player.x, y: state.player.y, evos: state.player.evos, score: state.score, ts: Date.now() });
+            
+            const maxExp = getExpMax(state.player.level);
+            document.getElementById('coin-display').innerText = state.coins;
+            document.getElementById('lv-num').innerText = state.player.level;
+            document.getElementById('score-display').innerText = state.score.toString().padStart(6, '0');
+            document.getElementById('hp-bar').style.width = (state.player.hp/state.player.maxHp*100)+'%';
+            document.getElementById('hp-perc').innerText = Math.max(0, Math.floor(state.player.hp/state.player.maxHp*100))+'%';
+            document.getElementById('exp-bar').style.width = (state.player.exp/maxExp*100)+'%';
+            document.getElementById('exp-perc').innerText = Math.floor(state.player.exp/maxExp*100)+'%';
+
+            if(state.player.hp <= 0) {
+                state.running = false;
+                document.getElementById('final-score').innerText = "FINAL SCORE: " + state.score;
+                document.getElementById('game-over').classList.remove('hidden');
+                if(state.mode === 'ONLINE') db.ref('players/' + gameId).remove();
+            }
+        }
+
+        function render() {
+            ctx.fillStyle = '#0f1117'; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.save();
+            if(state.shake > 0) ctx.translate((Math.random()-0.5)*state.shake*5, (Math.random()-0.5)*state.shake*5);
+
+            const step=120, ox=(canvas.width/2 - state.player.x)%step, oy=(canvas.height/2 - state.player.y)%step;
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+            for(let x=ox; x<canvas.width; x+=step) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
+            for(let y=oy; y<canvas.height; y+=step) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
+
+            ctx.translate(canvas.width/2 - state.player.x, canvas.height/2 - state.player.y);
+
+            state.coinsArr.forEach(c => { ctx.fillStyle='#fcd34d'; ctx.beginPath(); ctx.arc(c.x, c.y, 4, 0, 7); ctx.fill(); });
+            state.gems.forEach(g => { ctx.fillStyle='#00f2ff'; ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(state.frame*0.1); ctx.fillRect(-5, -5, 10, 10); ctx.restore(); });
+            state.bullets.forEach(b => { ctx.strokeStyle='#0ff'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x-b.vx*0.8, b.y-b.vy*0.8); ctx.stroke(); });
+            state.particles.forEach(p => { ctx.globalAlpha=p.life/30; ctx.fillStyle=p.color; ctx.fillRect(p.x,p.y,4,4); });
+            ctx.globalAlpha = 1;
+
+            state.enemies.forEach(e => {
+                const a = Math.atan2(state.player.y-e.y, state.player.x-e.x);
+                drawShip(e.x, e.y, a, e.type==='HEAVY'?'#f97316':'#ff2d55', null, null, true, e.type);
+            });
+
+            if(state.mode === 'ONLINE') {
+                for(let id in state.ghosts) {
+                    const g = state.ghosts[id]; if(id===gameId || Date.now()-g.ts>5000) continue;
+                    drawShip(g.x, g.y, state.frame*0.01, 'rgba(0, 255, 150, 0.3)', g.evos, 'PILOT_' + id);
+                }
+            }
+            ctx.restore();
+
+            drawShip(canvas.width/2, canvas.height/2, state.player.angle, '#00f2ff', state.player.evos, 'PROTOTYPE_01');
+            requestAnimationFrame(render);
+        }
+
+        setInterval(update, 1000/60);
+        render();
+    </script>
+</body>
+</html>
